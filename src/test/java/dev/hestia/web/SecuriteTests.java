@@ -55,6 +55,7 @@ class SecuriteTests {
 		mvc.perform(get("/admin/utilisateurs")).andExpect(status().is3xxRedirection())
 				.andExpect(redirectedUrl("/login"));
 		mvc.perform(get("/login")).andExpect(status().isOk());
+		mvc.perform(get("/framework7/framework7-bundle.min.css")).andExpect(status().isOk());
 	}
 
 	@Test

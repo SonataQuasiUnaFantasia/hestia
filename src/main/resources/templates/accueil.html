@@ -1,23 +1,670 @@
 <!DOCTYPE html>
 <html lang="fr" xmlns:th="http://www.thymeleaf.org">
-<head>
-    <meta charset="UTF-8">
-    <title>Accueil</title>
+<head th:replace="~{fragments/framework7 :: head(~{::title}, ~{::extras})}">
+    <title>Hestia</title>
+    <th:block th:ref="extras">
+    <!--/* Jeton CSRF lu par envoi-photo.js. */-->
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <style>
+        /* Pastille ronde portant l'initiale d'un utilisateur (Framework7 n'a pas de composant avatar). */
+        .avatar {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background-color: var(--f7-theme-color);
+            color: #fff;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        /* Membres : pastilles qui se chevauchent, détourées de la couleur de fond de la page. */
+        .membres .avatar {
+            box-shadow: 0 0 0 2px var(--f7-page-bg-color);
+        }
+
+        .membres .avatar + .avatar {
+            margin-left: -8px;
+        }
+
+        /* Galerie : vignettes portrait 3:4, quelle que soit la largeur de la colonne. */
+        .galerie {
+            --f7-grid-gap: 8px;
+            padding: 0 8px;
+        }
+
+        .galerie > * {
+            position: relative;
+        }
+
+        .galerie img {
+            display: block;
+            width: 100%;
+            height: auto;
+            aspect-ratio: 3 / 4;
+            object-fit: cover;
+            border-radius: 8px;
+            background-color: var(--f7-block-strong-bg-color);
+            /* Image illisible : le texte alternatif reste pour les lecteurs d'écran, sans s'afficher dans la vignette. */
+            color: transparent;
+        }
+
+        /* Espace sous la galerie pour que le bouton flottant ne masque pas la dernière rangée. */
+        .page-content::after {
+            content: "";
+            display: block;
+            height: calc(var(--f7-fab-size) + 2 * var(--f7-fab-margin));
+        }
+
+        /* --- Ajout de photos --- */
+
+        /* Le bouton flottant remonte en douceur au-dessus des toasts. */
+        .fab {
+            transition: transform 0.3s;
+        }
+
+        /* Bouton flottant de confirmation : couleur pleine, pour l'action principale du mode sélection. */
+        .fab.fab-confirmer {
+            --f7-fab-bg-color: var(--f7-theme-color);
+            --f7-fab-text-color: #fff;
+        }
+
+        /* Vignette choisie : cochée et entourée ; décochée, elle s'efface et se rétracte. */
+        .tuile-ajout {
+            display: block;
+            cursor: pointer;
+            animation: tuile-apparition 0.25s ease-out;
+            --f7-checkbox-inactive-color: #fff;
+        }
+
+        .tuile-ajout img {
+            outline: 3px solid var(--f7-theme-color);
+            outline-offset: -3px;
+            transition: opacity 0.2s, transform 0.2s;
+        }
+
+        .tuile-ajout:has(input:not(:checked)) img {
+            outline-color: transparent;
+            opacity: 0.45;
+            transform: scale(0.92);
+        }
+
+        .tuile-ajout .checkbox {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+        }
+
+        @keyframes tuile-apparition {
+            from {
+                opacity: 0;
+                transform: scale(0.9);
+            }
+        }
+
+        /* Envoi : voile sombre portant la jauge, qui s'estompe une fois la photo publiée. */
+        .tuile-voile {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            background-color: rgba(0, 0, 0, 0.4);
+            transition: opacity 0.4s;
+        }
+
+        .tuile-voile.terminee {
+            opacity: 0;
+        }
+
+        .tuile-echec {
+            cursor: pointer;
+        }
+    </style>
+    </th:block>
 </head>
 <body>
-<h1>Accueil</h1>
-<p>Bonjour <span th:text="${utilisateur.nom}">Nom</span>.</p>
+<div id="app">
+    <div class="view view-main">
+        <div class="page">
+            <div class="navbar">
+                <div class="navbar-bg"></div>
+                <div class="navbar-inner">
+                    <div class="title" id="titre" aria-live="polite">Hestia</div>
+                    <div class="right" id="barre-compte">
+                        <a class="link popover-open" data-popover=".popover-compte" role="button"
+                           th:aria-label="|Menu de ${utilisateur.nom}|">
+                            <span class="avatar"
+                                  th:text="${#strings.toUpperCase(#strings.substring(utilisateur.nom, 0, 1))}">H</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
 
-<ul>
-    <li><a th:href="@{/profil}">Mon profil</a></li>
-    <li><a th:href="@{/photos}">Photos</a></li>
-    <li th:if="${utilisateur.role.name() == 'ADMIN'}">
-        <a th:href="@{/admin/utilisateurs}">Gestion des utilisateurs</a>
-    </li>
-</ul>
+            <!--/* Mode sélection : la barre de navigation devient contextuelle (fermer, nombre de photos choisies).
+                   Le script n'insère ce « left » qu'en mode sélection : Framework7 ne garde la marge du titre
+                   que lorsqu'il est le premier élément de la barre. */-->
+            <template id="modele-barre-selection">
+                <div class="left">
+                    <a class="link icon-only" role="button" aria-label="Annuler l'ajout">
+                        <i class="icon icon-close"></i>
+                    </a>
+                </div>
+            </template>
 
-<form th:action="@{/logout}" method="post">
-    <button type="submit">Se déconnecter</button>
-</form>
+            <!--/* Sans JavaScript, le lien mène à la page d'envoi par lot. */-->
+            <div class="fab fab-extended fab-right-bottom" id="fab-ajout">
+                <a class="external" th:href="@{/photos/envoi}" th:data-url="@{/photos}"
+                   th:data-taille-max="${tailleMax}">
+                    <div class="fab-text">Ajouter</div>
+                </a>
+            </div>
+
+            <!--/* Sélecteurs natifs du téléphone : galerie (plusieurs photos) et appareil photo. */-->
+            <input type="file" id="choix-galerie" class="display-none" multiple
+                   accept="image/jpeg,image/png,image/webp" aria-label="Choisir des photos">
+            <input type="file" id="choix-appareil" class="display-none" capture="environment"
+                   accept="image/jpeg,image/png,image/webp" aria-label="Prendre une photo">
+
+            <div class="page-content" data-infinite-distance="300"
+                 th:classappend="${photos.hasNext()} ? 'infinite-scroll-content'">
+                <div class="block display-flex justify-content-space-between align-items-center">
+                    <div class="membres display-flex" role="img"
+                         th:aria-label="|${#lists.size(membres)} membre(s)|">
+                        <span class="avatar" th:each="membre, etat : ${membres}" th:if="${etat.index < 4}"
+                              th:title="${membre.nom}"
+                              th:text="${#strings.toUpperCase(#strings.substring(membre.nom, 0, 1))}">M</span>
+                    </div>
+                    <!--/* Interface seule : les trèfles n'existent pas encore côté métier. */-->
+                    <a class="button button-outline button-small disabled" role="button" aria-disabled="true">Trèfles</a>
+                </div>
+
+                <div class="block" id="galerie-vide" th:if="${photos.isEmpty()}">
+                    <p>Aucune photo pour le moment.</p>
+                </div>
+
+                <div id="galerie" class="galerie grid grid-cols-3 medium-grid-cols-4 large-grid-cols-6 grid-gap"
+                     th:data-auteur="${utilisateur.nom}">
+                    <div th:each="p : ${photos.content}">
+                        <img th:src="@{/photos/{id}/image(id=${p.id})}" loading="lazy"
+                             th:alt="|Photo publiée par ${p.auteur}|">
+                    </div>
+                </div>
+
+                <!--/* Défilement infini : le script charge la page désignée par ce lien, qui reste le repli sans JavaScript. */-->
+                <div id="galerie-suite" class="block text-align-center" th:if="${photos.hasNext()}">
+                    <div class="preloader infinite-scroll-preloader display-none"></div>
+                    <a class="external" th:href="@{/(page=${photos.number + 1})}">Photos plus anciennes</a>
+                </div>
+            </div>
+
+            <div class="popover popover-compte">
+                <div class="popover-inner">
+                    <div class="list">
+                        <ul>
+                            <li><a class="list-button external" th:href="@{/profil}">Mon profil</a></li>
+                            <li><a class="list-button external" th:href="@{/photos}">Toutes les photos</a></li>
+                            <li th:if="${utilisateur.role.name() == 'ADMIN'}">
+                                <a class="list-button external" th:href="@{/admin/utilisateurs}">Gestion des utilisateurs</a>
+                            </li>
+                        </ul>
+                    </div>
+                    <form class="block" th:action="@{/logout}" method="post">
+                        <button type="submit" class="button color-red">Se déconnecter</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script th:replace="~{fragments/framework7 :: script}"></script>
+<script th:src="@{/js/envoi-photo.js}"></script>
+<script>
+    (() => {
+        const app = new Framework7({ el: '#app' });
+        // La vue initialise la page déjà présente (événement pageInit) : Framework7 y crée lui-même
+        // le défilement infini et le preloader. Les liens portent la classe « external » pour
+        // naviguer normalement entre les pages rendues par le serveur, sans passer par son routeur.
+        app.views.create('.view-main');
+        const contenu = document.querySelector('.page-content');
+        const galerie = document.getElementById('galerie');
+
+        let toastCourant = null;
+
+        defilementInfini();
+        ajoutDePhotos();
+
+        /** Un seul toast à la fois : le nouveau remplace le précédent au lieu de s'y superposer. */
+        function afficherToast(texte, duree) {
+            fermerToast();
+            const toast = app.toast.create({
+                text: texte,
+                closeTimeout: duree,
+                destroyOnClose: true,
+                on: { closed: () => { if (toastCourant === toast) toastCourant = null; } },
+            });
+            toastCourant = toast;
+            toast.open();
+        }
+
+        /** Ferme le toast affiché, par exemple avant d'ouvrir une feuille d'actions qu'il masquerait. */
+        function fermerToast() {
+            if (toastCourant) {
+                toastCourant.close();
+                toastCourant = null;
+            }
+        }
+
+        /** Charge la page suivante de la galerie quand le bas de la page approche. */
+        function defilementInfini() {
+            const suite = document.getElementById('galerie-suite');
+            if (!suite) {
+                return; // toutes les photos sont déjà affichées
+            }
+            const preloader = suite.querySelector('.preloader');
+            const lien = suite.querySelector('a');
+            preloader.classList.remove('display-none');
+            lien.classList.add('display-none');
+            let chargement = false;
+
+            contenu.addEventListener('infinite', async () => {
+                if (chargement) {
+                    return;
+                }
+                chargement = true;
+                try {
+                    const reponse = await fetch(lien.href, { headers: { Accept: 'text/html' } });
+                    const page = new DOMParser().parseFromString(await reponse.text(), 'text/html');
+                    const suivantes = page.getElementById('galerie');
+                    // Une session expirée renvoie la page de connexion, sans galerie.
+                    if (!reponse.ok || !suivantes) {
+                        throw new Error();
+                    }
+                    // Les photos ajoutées depuis l'ouverture de la page décalent la pagination :
+                    // les vignettes déjà affichées ne sont pas répétées.
+                    const affichees = new Set([...galerie.querySelectorAll('img')].map(img => img.getAttribute('src')));
+                    galerie.append(...[...suivantes.children]
+                        .filter(tuile => !affichees.has(tuile.querySelector('img').getAttribute('src'))));
+                    const lienSuivant = page.querySelector('#galerie-suite a');
+                    if (lienSuivant) {
+                        lien.href = lienSuivant.getAttribute('href');
+                    } else {
+                        app.infiniteScroll.destroy(contenu);
+                        suite.remove();
+                    }
+                } catch (e) {
+                    // Plus de chargement automatique : le lien permet de réessayer en changeant de page.
+                    app.infiniteScroll.destroy(contenu);
+                    preloader.classList.add('display-none');
+                    lien.classList.remove('display-none');
+                    afficherToast('Impossible de charger les photos suivantes.', 3000);
+                } finally {
+                    chargement = false;
+                }
+            });
+        }
+
+        /**
+         * Ajout de photos depuis l'accueil :
+         * 1. le bouton « Ajouter » propose la galerie ou l'appareil photo (feuille d'actions sur mobile) ;
+         * 2. les photos choisies apparaissent en tête de galerie, cochées : on peut en décocher, puis confirmer ;
+         * 3. chaque photo est envoyée à son tour, avec sa jauge de progression, puis devient une photo publiée ;
+         *    en cas d'échec, toucher la vignette propose de réessayer ou de la retirer.
+         */
+        function ajoutDePhotos() {
+            const FORMATS = ['image/jpeg', 'image/png', 'image/webp'];
+            const fab = document.getElementById('fab-ajout');
+            const boutonFab = fab.querySelector('a');
+            const texteFab = fab.querySelector('.fab-text');
+            const titre = document.getElementById('titre');
+            const barreSelection = document.getElementById('modele-barre-selection').content.firstElementChild;
+            const barreCompte = document.getElementById('barre-compte');
+            const galerieVide = document.getElementById('galerie-vide');
+            const choixGalerie = document.getElementById('choix-galerie');
+            const choixAppareil = document.getElementById('choix-appareil');
+            const urlPublication = boutonFab.dataset.url;
+            const tailleMax = Number(boutonFab.dataset.tailleMax);
+            const auteur = galerie.dataset.auteur;
+
+            /** Fichier et aperçu local de chaque vignette en cours d'ajout. */
+            const fichiers = new Map();
+            const file = [];
+            let envoiEnCours = false;
+            let bilan = { publiees: 0, echecs: 0 };
+
+            // Sur mobile, une feuille d'actions (popover sur tablette) ; sur ordinateur, le sélecteur directement.
+            const feuilleAjout = app.actions.create({
+                convertToPopover: true,
+                targetEl: boutonFab,
+                buttons: [
+                    [
+                        { text: 'Ajouter des photos', label: true },
+                        { text: 'Choisir dans la galerie', onClick: () => choixGalerie.click() },
+                        { text: 'Prendre une photo', onClick: () => choixAppareil.click() },
+                    ],
+                    [{ text: 'Annuler', strong: true }],
+                ],
+            });
+
+            boutonFab.addEventListener('click', e => {
+                e.preventDefault();
+                if (enSelection()) {
+                    confirmerSelection();
+                } else if (app.device.desktop) {
+                    choixGalerie.click();
+                } else {
+                    fermerToast();
+                    feuilleAjout.open();
+                }
+            });
+
+            for (const champ of [choixGalerie, choixAppareil]) {
+                champ.addEventListener('change', () => {
+                    selectionner([...champ.files]);
+                    champ.value = ''; // permet de choisir à nouveau les mêmes fichiers
+                });
+            }
+
+            barreSelection.querySelector('a').addEventListener('click', annulerSelection);
+            // Comme une snackbar Material, un toast en bas d'écran fait remonter le bouton flottant au lieu de le masquer.
+            app.on('toastOpen', toast => {
+                if (toast.params.position === 'bottom') {
+                    fab.style.transform = `translateY(-${toast.el.offsetHeight + 8}px)`;
+                }
+            });
+            app.on('toastClose', () => {
+                fab.style.transform = '';
+            });
+            document.addEventListener('keydown', e => {
+                if (e.key === 'Escape' && enSelection()) {
+                    annulerSelection();
+                }
+            });
+            galerie.addEventListener('change', e => {
+                if (e.target.matches('.tuile-ajout input')) {
+                    majSelection();
+                }
+            });
+            // Quitter la page interromprait les envois en cours.
+            window.addEventListener('beforeunload', e => {
+                if (envoiEnCours) {
+                    e.preventDefault();
+                }
+            });
+
+            // --- Sélection ---
+
+            function selectionner(choisis) {
+                if (choisis.length === 0) {
+                    return; // sélecteur fermé sans choix
+                }
+                const refuses = choisis.filter(f => (f.type && !FORMATS.includes(f.type)) || f.size > tailleMax);
+                const acceptes = choisis.filter(f => !refuses.includes(f));
+                if (refuses.length > 0) {
+                    const n = refuses.length;
+                    afficherToast(`${n} image${n > 1 ? 's ignorées' : ' ignorée'} : JPEG, PNG ou WebP de `
+                        + `${Math.round(tailleMax / 1048576)} Mo maximum.`, 4000);
+                }
+                if (acceptes.length === 0) {
+                    return;
+                }
+                // Les photos seront envoyées dans l'ordre du choix : la dernière choisie sera la plus récente,
+                // donc affichée en premier, comme le fait la galerie du serveur.
+                const tuiles = acceptes.map(creerTuileSelection).reverse();
+                galerie.prepend(...tuiles);
+                galerieVide?.classList.add('display-none');
+                contenu.scrollTo({ top: 0, behavior: 'smooth' });
+                majSelection();
+            }
+
+            function creerTuileSelection(fichier) {
+                const apercu = URL.createObjectURL(fichier);
+                const tuile = document.createElement('label');
+                tuile.className = 'tuile-ajout';
+                const img = document.createElement('img');
+                img.src = apercu;
+                img.alt = `Photo à ajouter : ${fichier.name}`;
+                const coche = document.createElement('span');
+                coche.className = 'checkbox';
+                const champ = document.createElement('input');
+                champ.type = 'checkbox';
+                champ.checked = true;
+                champ.setAttribute('aria-label', `Ajouter ${fichier.name}`);
+                const icone = document.createElement('i');
+                icone.className = 'icon-checkbox';
+                coche.append(champ, icone);
+                tuile.append(img, coche);
+                fichiers.set(tuile, { fichier, apercu });
+                return tuile;
+            }
+
+            function tuilesEnSelection() {
+                return [...galerie.querySelectorAll('.tuile-ajout')];
+            }
+
+            function enSelection() {
+                return tuilesEnSelection().length > 0;
+            }
+
+            /** Barre contextuelle et bouton flottant selon le nombre de photos cochées. */
+            function majSelection() {
+                const selection = enSelection();
+                const cochees = tuilesEnSelection().filter(t => t.querySelector('input').checked).length;
+                if (selection) {
+                    titre.before(barreSelection);
+                } else {
+                    barreSelection.remove();
+                }
+                barreCompte.classList.toggle('display-none', selection);
+                fab.classList.toggle('fab-confirmer', selection);
+                boutonFab.classList.toggle('disabled', selection && cochees === 0);
+                if (selection) {
+                    titre.textContent = cochees === 0 ? 'Aucune photo'
+                        : `${cochees} sélectionnée${cochees > 1 ? 's' : ''}`;
+                    texteFab.textContent = cochees > 0 ? `Ajouter ${cochees}` : 'Ajouter';
+                } else {
+                    titre.textContent = 'Hestia';
+                    texteFab.textContent = 'Ajouter';
+                }
+            }
+
+            function annulerSelection() {
+                tuilesEnSelection().forEach(retirer);
+                majSelection();
+            }
+
+            function confirmerSelection() {
+                const aEnvoyer = [];
+                // De la plus ancienne (en bas) à la plus récente (en haut) : l'ordre de publication suit l'affichage.
+                for (const tuile of tuilesEnSelection().reverse()) {
+                    if (tuile.querySelector('input').checked) {
+                        aEnvoyer.push(preparerEnvoi(tuile));
+                    } else {
+                        retirer(tuile);
+                    }
+                }
+                majSelection();
+                planifier(aEnvoyer);
+            }
+
+            /** Remplace la vignette cochée par une vignette d'envoi (voile et jauge). */
+            function preparerEnvoi(tuileSelection) {
+                const donnees = fichiers.get(tuileSelection);
+                fichiers.delete(tuileSelection);
+                const tuile = document.createElement('div');
+                tuile.append(tuileSelection.querySelector('img'));
+                tuileSelection.replaceWith(tuile);
+                fichiers.set(tuile, donnees);
+                afficherAttente(tuile);
+                return tuile;
+            }
+
+            function afficherAttente(tuile) {
+                tuile.classList.remove('tuile-echec');
+                tuile.removeAttribute('role');
+                tuile.removeAttribute('tabindex');
+                tuile.querySelector('.tuile-voile')?.remove();
+                const voile = document.createElement('div');
+                voile.className = 'tuile-voile';
+                const jauge = document.createElement('div');
+                voile.append(jauge);
+                tuile.append(voile);
+                tuile.setAttribute('aria-busy', 'true');
+                tuile.gauge = app.gauge.create({
+                    el: jauge,
+                    type: 'circle',
+                    value: 0,
+                    size: 48,
+                    borderWidth: 4,
+                    borderColor: '#ffffff',
+                    borderBgColor: 'rgba(255, 255, 255, 0.3)',
+                });
+            }
+
+            function retirer(tuile) {
+                tuile.gauge?.destroy();
+                URL.revokeObjectURL(fichiers.get(tuile).apercu);
+                fichiers.delete(tuile);
+                tuile.remove();
+                if (galerie.children.length === 0) {
+                    galerieVide?.classList.remove('display-none');
+                }
+            }
+
+            // --- Envoi ---
+
+            function planifier(tuiles) {
+                file.push(...tuiles);
+                if (!envoiEnCours) {
+                    traiterFile();
+                }
+            }
+
+            /** Une photo à la fois ; un échec n'interrompt pas les suivantes. */
+            async function traiterFile() {
+                envoiEnCours = true;
+                while (file.length > 0) {
+                    await envoyer(file.shift());
+                }
+                envoiEnCours = false;
+                annoncerBilan();
+            }
+
+            async function envoyer(tuile) {
+                const { fichier } = fichiers.get(tuile);
+                try {
+                    // La jauge suit les octets envoyés ; elle se complète quand le serveur a enregistré la photo.
+                    const { id } = await envoyerPhoto(fichier, urlPublication,
+                        part => tuile.gauge.update({ value: part * 0.9 }));
+                    tuile.gauge.update({ value: 1 });
+                    publiee(tuile, id);
+                    bilan.publiees++;
+                } catch (e) {
+                    echec(tuile, e.message);
+                    bilan.echecs++;
+                }
+            }
+
+            /** La vignette devient une photo de la galerie, servie par le serveur (version optimisée). */
+            function publiee(tuile, id) {
+                const { apercu } = fichiers.get(tuile);
+                fichiers.delete(tuile);
+                tuile.removeAttribute('aria-busy');
+                const img = tuile.querySelector('img');
+                img.alt = `Photo publiée par ${auteur}`;
+                const voile = tuile.querySelector('.tuile-voile');
+                voile.classList.add('terminee');
+                setTimeout(() => {
+                    tuile.gauge.destroy();
+                    delete tuile.gauge;
+                    voile.remove();
+                }, 400);
+                // L'aperçu local reste affiché jusqu'à ce que l'image du serveur soit prête : pas de clignement.
+                const source = `${urlPublication}/${id}/image`;
+                const definitive = new Image();
+                definitive.src = source;
+                definitive.decode().then(() => {
+                    img.setAttribute('src', source);
+                    URL.revokeObjectURL(apercu);
+                }).catch(() => {});
+            }
+
+            /** Vignette en échec : un badge, et un toucher propose de réessayer ou de retirer la photo. */
+            function echec(tuile, motif) {
+                tuile.gauge.destroy();
+                delete tuile.gauge;
+                tuile.removeAttribute('aria-busy');
+                const voile = tuile.querySelector('.tuile-voile');
+                voile.replaceChildren();
+                const badge = document.createElement('span');
+                badge.className = 'badge color-red';
+                badge.textContent = '!';
+                voile.append(badge);
+                tuile.classList.add('tuile-echec');
+                tuile.setAttribute('role', 'button');
+                tuile.setAttribute('tabindex', '0');
+                tuile.setAttribute('aria-label', `Échec de l'envoi : ${motif}. Réessayer ou retirer`);
+                tuile.motif = motif;
+            }
+
+            function proposerReprise(tuile) {
+                fermerToast();
+                app.actions.create({
+                    convertToPopover: true,
+                    targetEl: tuile,
+                    buttons: [
+                        [
+                            { text: `Échec de l'envoi : ${tuile.motif}`, label: true },
+                            { text: 'Réessayer', strong: true, onClick: () => {
+                                afficherAttente(tuile);
+                                tuile.removeAttribute('aria-label');
+                                planifier([tuile]);
+                            } },
+                            { text: 'Retirer', color: 'red', onClick: () => retirer(tuile) },
+                        ],
+                        [{ text: 'Annuler' }],
+                    ],
+                    on: { closed: feuille => feuille.destroy() },
+                }).open();
+            }
+
+            galerie.addEventListener('click', e => {
+                const tuile = e.target.closest('.tuile-echec');
+                if (tuile) {
+                    proposerReprise(tuile);
+                }
+            });
+            galerie.addEventListener('keydown', e => {
+                const tuile = e.target.closest('.tuile-echec');
+                if (tuile && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    proposerReprise(tuile);
+                }
+            });
+
+            function annoncerBilan() {
+                const { publiees, echecs } = bilan;
+                bilan = { publiees: 0, echecs: 0 };
+                let texte;
+                if (echecs === 0) {
+                    texte = `${publiees} photo${publiees > 1 ? 's ajoutées' : ' ajoutée'}`;
+                } else if (publiees === 0) {
+                    texte = echecs > 1
+                        ? `${echecs} photos n'ont pas pu être ajoutées : touchez-les pour réessayer`
+                        : 'La photo n\'a pas pu être ajoutée : touchez-la pour réessayer';
+                } else {
+                    texte = `${publiees} ajoutée${publiees > 1 ? 's' : ''}, ${echecs} en échec : `
+                        + `touchez ${echecs > 1 ? 'les photos concernées' : 'la photo concernée'} pour réessayer`;
+                }
+                afficherToast(texte, echecs === 0 ? 2500 : 5000);
+            }
+        }
+    })();
+</script>
 </body>
 </html>

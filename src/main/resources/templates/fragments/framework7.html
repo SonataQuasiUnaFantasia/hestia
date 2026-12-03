@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<!-- Éléments communs aux pages construites avec Framework7 (thème par défaut). -->
+
+<!--/* En-tête : titre de la page et éléments propres à la page (styles…), ~{} si aucun. */-->
+<head th:fragment="head(titre, extras)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title th:replace="${titre}">Hestia</title>
+    <link rel="stylesheet" th:href="@{/framework7/framework7-bundle.min.css}">
+    <th:block th:replace="${extras}"/>
+</head>
+
+<body>
+<script th:fragment="script" th:src="@{/framework7/framework7-bundle.min.js}"></script>
+</body>
+</html>

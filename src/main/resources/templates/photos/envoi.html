@@ -27,11 +27,10 @@
 
 <p><a th:href="@{/photos}">Voir les photos</a></p>
 
+<script th:src="@{/js/envoi-photo.js}"></script>
 <script>
-    // Envoi par lot, inspiré du plugin XHRUpload d'Uppy (github.com/transloadit/uppy) :
-    // une requête par fichier, XMLHttpRequest pour suivre la progression de l'envoi (fetch ne l'expose pas),
-    // file d'attente séquentielle, abandon d'un envoi bloqué, et un échec n'interrompt pas les suivants.
-    // Les contrôles faits ici évitent des envois inutiles ; le serveur reste l'autorité.
+    // Envoi par lot : file d'attente séquentielle, un échec n'interrompt pas les suivants.
+    // L'envoi de chaque image (progression, abandon d'un envoi bloqué, messages d'erreur) est dans envoi-photo.js.
     (() => {
         const champ = document.getElementById('fichiers');
         const bouton = document.getElementById('envoyer');
@@ -41,9 +40,6 @@
         const erreurs = document.getElementById('erreurs');
         const url = champ.dataset.url;
         const tailleMax = Number(champ.dataset.tailleMax);
-        const jeton = document.querySelector('meta[name="_csrf"]').content;
-        const enTeteJeton = document.querySelector('meta[name="_csrf_header"]').content;
-        const DELAI_BLOCAGE_MS = 30000; // sans progression pendant ce délai, l'envoi est abandonné
 
         champ.addEventListener('change', () => {
             bouton.disabled = champ.files.length === 0;
@@ -69,7 +65,7 @@
                     if (fichier.size > tailleMax) {
                         throw new Error('le fichier dépasse la taille maximale autorisée');
                     }
-                    await envoyer(fichier, afficher);
+                    await envoyerPhoto(fichier, url, afficher);
                     publiees++;
                 } catch (e) {
                     const ligne = document.createElement('li');
@@ -84,62 +80,6 @@
             champ.value = '';
             champ.disabled = false;
         });
-
-        /** Envoie une image ; résout avec la réponse du serveur, rejette avec un message lisible. */
-        function envoyer(fichier, surProgression) {
-            return new Promise((resoudre, rejeter) => {
-                const xhr = new XMLHttpRequest();
-                let minuteur;
-                const surveiller = () => {
-                    clearTimeout(minuteur);
-                    minuteur = setTimeout(() => xhr.abort(), DELAI_BLOCAGE_MS);
-                };
-
-                xhr.open('POST', url);
-                xhr.responseType = 'json';
-                xhr.setRequestHeader('Accept', 'application/json');
-                xhr.setRequestHeader(enTeteJeton, jeton);
-                xhr.upload.onprogress = e => {
-                    if (!e.lengthComputable) {
-                        surveiller();
-                        return;
-                    }
-                    surProgression(e.loaded / e.total);
-                    // Octets tous envoyés : le serveur traite l'image, ce n'est plus un blocage réseau.
-                    e.loaded < e.total ? surveiller() : clearTimeout(minuteur);
-                };
-                xhr.onload = () => {
-                    clearTimeout(minuteur);
-                    // Une session expirée renvoie vers la page de connexion (HTML) : seul un 201 avec un id vaut succès.
-                    if (xhr.status === 201 && xhr.response && xhr.response.id) {
-                        resoudre(xhr.response);
-                    } else {
-                        rejeter(new Error(motif(xhr)));
-                    }
-                };
-                xhr.onerror = () => {
-                    clearTimeout(minuteur);
-                    rejeter(new Error('connexion interrompue'));
-                };
-                xhr.onabort = () => rejeter(new Error('envoi bloqué, abandonné'));
-
-                const donnees = new FormData();
-                donnees.append('image', fichier);
-                surveiller();
-                xhr.send(donnees);
-            });
-        }
-
-        function motif(xhr) {
-            if (xhr.response && xhr.response.erreur) {
-                return xhr.response.erreur;
-            }
-            switch (xhr.status) {
-                case 413: return 'le fichier dépasse la taille maximale autorisée';
-                case 200: case 401: case 403: return 'session expirée, reconnectez-vous puis réessayez';
-                default: return `erreur du serveur (${xhr.status})`;
-            }
-        }
     })();
 </script>
 </body>

@@ -124,10 +124,19 @@ class PhotoAffichageTests extends PhotoTestBase {
 				// Décompte et barre de progression.
 				.andExpect(content().string(containsString("id=\"decompte\"")))
 				.andExpect(content().string(containsString("<progress id=\"progression\"")))
-				.andExpect(content().string(containsString("xhr.upload.onprogress")))
+				.andExpect(content().string(containsString("<script src=\"/js/envoi-photo.js\"></script>")))
 				// Aucune saisie de texte.
 				.andExpect(content().string(not(containsString("<textarea"))))
 				.andExpect(content().string(not(containsString("name=\"texte\""))));
+	}
+
+	@Test
+	void scriptDEnvoiPartage() throws Exception {
+		mvc.perform(get("/js/envoi-photo.js").with(connecte(alice)))
+				.andExpect(status().isOk())
+				// Progression de l'envoi et jeton CSRF dans un en-tête.
+				.andExpect(content().string(containsString("xhr.upload.onprogress")))
+				.andExpect(content().string(containsString("meta[name=\"_csrf\"]")));
 	}
 
 	@Test

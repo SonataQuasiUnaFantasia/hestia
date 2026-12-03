@@ -1,25 +1,54 @@
 <!DOCTYPE html>
 <html lang="fr" xmlns:th="http://www.thymeleaf.org">
-<head>
-    <meta charset="UTF-8">
+<head th:replace="~{fragments/framework7 :: head(~{::title}, ~{})}">
     <title>Connexion</title>
 </head>
 <body>
-<h1>Connexion</h1>
+<div id="app">
+    <div class="view view-main">
+        <div class="page no-navbar no-toolbar no-swipeback login-screen-page">
+            <div class="page-content login-screen-content">
+                <div class="login-screen-title">Hestia</div>
 
-<p th:if="${param.error}">Identifiants incorrects.</p>
-<p th:if="${param.logout}">Vous avez été déconnecté.</p>
+                <div class="block block-strong inset text-color-red" th:if="${param.error}" role="alert">
+                    Identifiants incorrects.
+                </div>
+                <div class="block block-strong inset" th:if="${param.logout}" role="status">
+                    Vous avez été déconnecté.
+                </div>
 
-<form th:action="@{/login}" method="post">
-    <p>
-        <label for="email">Email</label><br>
-        <input type="email" id="email" name="email" required autofocus>
-    </p>
-    <p>
-        <label for="motDePasse">Mot de passe</label><br>
-        <input type="password" id="motDePasse" name="motDePasse" required>
-    </p>
-    <button type="submit">Se connecter</button>
-</form>
+                <form th:action="@{/login}" method="post">
+                    <div class="list list-strong inset">
+                        <ul>
+                            <li class="item-content item-input">
+                                <div class="item-inner">
+                                    <label class="item-title item-label" for="email">Email</label>
+                                    <div class="item-input-wrap">
+                                        <input type="email" id="email" name="email" autocomplete="username"
+                                               placeholder="vous@exemple.fr" required autofocus>
+                                    </div>
+                                </div>
+                            </li>
+                            <li class="item-content item-input">
+                                <div class="item-inner">
+                                    <label class="item-title item-label" for="motDePasse">Mot de passe</label>
+                                    <div class="item-input-wrap">
+                                        <input type="password" id="motDePasse" name="motDePasse"
+                                               autocomplete="current-password" required>
+                                    </div>
+                                </div>
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="block inset">
+                        <button type="submit" class="button button-fill button-large">Se connecter</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<script th:replace="~{fragments/framework7 :: script}"></script>
+<script>new Framework7({ el: '#app' });</script>
 </body>
 </html>

@@ -17,7 +17,7 @@ public class SecurityConfig {
         // CSRF reste activé (défaut) : tous les formulaires POST, dont la déconnexion, portent le jeton.
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/login", "/error").permitAll()
+                        .requestMatchers("/login", "/error", "/framework7/**").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .formLogin(form -> form
